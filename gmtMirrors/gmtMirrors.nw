@@ -3282,20 +3282,25 @@ __global__ void modes2surface(double *BMS, const int n_mode,
                               double *BM, const int N_MODE,
                               const int N_SAMPLE)
 {
-  int i, j, k, kz, l, k_mode, o;
-  rtd *z;
+  int i, j, k, kz, l, k_mode;
+  long o;
+  rtd *z, b_k, s;
   i = blockIdx.x * blockDim.x + threadIdx.x;
   j = blockIdx.y * blockDim.y + threadIdx.y;
   l = blockIdx.z;
   if ( (i<N_SAMPLE) && (j<N_SAMPLE)) {
-    k = kz = i*N_SAMPLE + j;
+    k = kz = j*N_SAMPLE + i;
     k += l*N_SAMPLE*N_SAMPLE;
-    BMS[k] = 0.0;
+    s = 0.0;
     for (k_mode=0; k_mode<n_mode; k_mode++) {
-      o = (s2b[l]*N_MODE+k_mode)*N_SAMPLE*N_SAMPLE;
-      z = BM + o;
-      BMS[k] += b[k_mode + l*n_mode]*z[kz];
+      b_k = b[k_mode + l*n_mode];
+      if (b_k!=0.0) {
+        o = ((long)s2b[l]*N_MODE+k_mode)*N_SAMPLE*N_SAMPLE;
+        z = BM + o;
+        s += b_k*z[kz];
+      }
     }
+    BMS[k] = s;
   }
 }
 @
