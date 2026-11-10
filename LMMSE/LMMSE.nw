@@ -590,11 +590,40 @@ HANDLE_ERROR( cudaEventRecord( start, 0 ) );
 if (nnz) {
 //tid.tic();
 
+#if CUDART_VERSION >= 11000
+cusparseSpMatDescr_t matH;
+cusparseDnVecDescr_t vecX, vecY;
+size_t bufferSize = 0;
+void *dBuffer = NULL;
+HANDLE_ERROR_CUSPARSE( cusparseCreateCsr(&matH, NI*NI, paCov.MT2_TOTAL, nnz,
+				      csrRowPtrH, csrColIndH, csrValH,
+				      CUSPARSE_INDEX_32I, CUSPARSE_INDEX_32I,
+				      CUSPARSE_INDEX_BASE_ZERO, CUDA_R_32F),
+		       "Sparse matrix descriptor creation failed!");
+HANDLE_ERROR_CUSPARSE( cusparseCreateDnVec(&vecX, paCov.MT2_TOTAL, d__phase_est_c, CUDA_R_32F),
+		       "Dense vector descriptor creation failed!");
+HANDLE_ERROR_CUSPARSE( cusparseCreateDnVec(&vecY, NI*NI, d__phase_est_i, CUDA_R_32F),
+		       "Dense vector descriptor creation failed!");
+HANDLE_ERROR_CUSPARSE( cusparseSpMV_bufferSize(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
+				      &alpha, matH, vecX, &beta, vecY, CUDA_R_32F,
+				      CUSPARSE_SPMV_ALG_DEFAULT, &bufferSize),
+		       "Sparse to vector product buffer sizing failed!");
+HANDLE_ERROR( cudaMalloc(&dBuffer, bufferSize) );
+HANDLE_ERROR_CUSPARSE( cusparseSpMV(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
+				      &alpha, matH, vecX, &beta, vecY, CUDA_R_32F,
+				      CUSPARSE_SPMV_ALG_DEFAULT, dBuffer),
+		       "Sparse to vector product failed!");
+HANDLE_ERROR( cudaFree(dBuffer) );
+cusparseDestroySpMat(matH);
+cusparseDestroyDnVec(vecX);
+cusparseDestroyDnVec(vecY);
+#else
 HANDLE_ERROR_CUSPARSE( cusparseScsrmv(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
 				      NI*NI, paCov.MT2_TOTAL, nnz, &alpha,
 				      descr, csrValH, csrRowPtrH, csrColIndH,
 				      d__phase_est_c, &beta, d__phase_est_i),
 		       "Sparse to vector product failed!");
+#endif
 
 d__phase_est = d__phase_est_i;
 

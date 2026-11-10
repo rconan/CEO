@@ -2338,10 +2338,39 @@ void sparseMatrix::cleanup(void)
 <<sparse matrix methods>>=
 void sparseMatrix::MVM(float *y, float *x)
 {
+#if CUDART_VERSION >= 11000
+cusparseSpMatDescr_t matA;
+cusparseDnVecDescr_t vecX, vecY;
+size_t bufferSize = 0;
+void *dBuffer = NULL;
+HANDLE_ERROR_CUSPARSE(cusparseCreateCsr(&matA, n_row, n_col, nnz,
+                       csrRowPtrH, csrColIndH, csrValH,
+                       CUSPARSE_INDEX_32I, CUSPARSE_INDEX_32I,
+                       CUSPARSE_INDEX_BASE_ZERO, CUDA_R_32F),
+                       "Sparse matrix descriptor creation failed!");
+HANDLE_ERROR_CUSPARSE(cusparseCreateDnVec(&vecX, n_col, x, CUDA_R_32F),
+                       "Dense vector descriptor creation failed!");
+HANDLE_ERROR_CUSPARSE(cusparseCreateDnVec(&vecY, n_row, y, CUDA_R_32F),
+                       "Dense vector descriptor creation failed!");
+HANDLE_ERROR_CUSPARSE(cusparseSpMV_bufferSize(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
+                       &alpha, matA, vecX, &beta, vecY, CUDA_R_32F,
+                       CUSPARSE_SPMV_ALG_DEFAULT, &bufferSize),
+                       "Sparse matrix to vector multiplication buffer sizing failed!");
+HANDLE_ERROR( cudaMalloc(&dBuffer, bufferSize) );
+HANDLE_ERROR_CUSPARSE(cusparseSpMV(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
+                       &alpha, matA, vecX, &beta, vecY, CUDA_R_32F,
+                       CUSPARSE_SPMV_ALG_DEFAULT, dBuffer),
+                       "Sparse matrix to vector multiplication failed!");
+HANDLE_ERROR( cudaFree(dBuffer) );
+cusparseDestroySpMat(matA);
+cusparseDestroyDnVec(vecX);
+cusparseDestroyDnVec(vecY);
+#else
 HANDLE_ERROR_CUSPARSE(cusparseScsrmv(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
                        n_row, n_col, nnz, &alpha, descr,
                        csrValH, csrRowPtrH, csrColIndH,
                        x, &beta, y), "Sparse matrix to vector multiplication failed!");
+#endif
 }
 @
 \item matrix addition $C = S + B$
@@ -2349,12 +2378,33 @@ HANDLE_ERROR_CUSPARSE(cusparseScsrmv(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
 <<sparse matrix methods>>=
 void sparseMatrix::add(sparseMatrix *C, sparseMatrix *B)
 {
+#if CUDART_VERSION >= 11000
+ size_t bufferSize = 0;
+ void *dBuffer = NULL;
+ HANDLE_ERROR_CUSPARSE( cusparseScsrgeam2_bufferSizeExt( handle, n_row, n_col, &alpha,
+                        descr, nnz, csrValH, csrRowPtrH, csrColIndH,
+                        &beta,
+                        B->descr, B->nnz, B->csrValH, B->csrRowPtrH, B->csrColIndH,
+                        C->descr, C->csrValH, C->csrRowPtrH, C->csrColIndH,
+                        &bufferSize) ,
+                        "Sparse matrix addition buffer sizing failed!");
+ HANDLE_ERROR( cudaMalloc(&dBuffer, bufferSize) );
+ HANDLE_ERROR_CUSPARSE( cusparseScsrgeam2( handle, n_row, n_col, &alpha,
+                        descr, nnz, csrValH, csrRowPtrH, csrColIndH,
+                        &beta,
+                        B->descr, B->nnz, B->csrValH, B->csrRowPtrH, B->csrColIndH,
+                        C->descr, C->csrValH, C->csrRowPtrH, C->csrColIndH,
+                        dBuffer) ,
+                        "Sparse matrix addition failed!");
+ HANDLE_ERROR( cudaFree(dBuffer) );
+#else
  HANDLE_ERROR_CUSPARSE( cusparseScsrgeam( handle, n_row, n_col, &alpha,
                         descr, nnz, csrValH, csrRowPtrH, csrColIndH,
-                        &beta, 
+                        &beta,
                         B->descr, B->nnz, B->csrValH, B->csrRowPtrH, B->csrColIndH,
                         C->descr, C->csrValH, C->csrRowPtrH, C->csrColIndH) ,
                         "Sparse matrix addition failed!");
+#endif
 }
 @
 \end{itemize}
