@@ -171,9 +171,7 @@ void freedev( float **dev_data );
 
 <<template gpu data structure>>
 
-#if CUDA_VERSION < 11000
 <<sparse matrix>>
-#endif
 
 void wavefront_finite_difference(float *sx, float *sy, int NL, 
                                  float *phi, int n, float d, 
@@ -277,9 +275,7 @@ void set_device(int id) {
 <<bilinear interpolation sparse matrix kernel>>
 <<bilinear interpolation sparse matrix kernel with pupil mask>>
 
-#if CUDA_VERSION < 11000
 <<sparse matrix methods>>
-#endif
 
 <<Knu temme>>
 <<Knu>>
@@ -2139,7 +2135,7 @@ HANDLE_ERROR( cudaMemset(csrRowPtrH, 0, sizeof(int)*(n_row+1) ) );
 void sparseMatrix::gradient( int NL,  int N_LENSLET_PX,  float d) 
 {
   n_row = 2*NL*NL;
-  n_col = NL*N_LENSLET_PX + 1;
+  n_col = (NL*N_LENSLET_PX + 1)*(NL*N_LENSLET_PX + 1);
   nnz   = 2*(N_LENSLET_PX+1)*n_row;
   <<sparse matrix allocation>>
   dim3 blockDim(16,16);
@@ -2378,33 +2374,46 @@ HANDLE_ERROR_CUSPARSE(cusparseScsrmv(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
 <<sparse matrix methods>>=
 void sparseMatrix::add(sparseMatrix *C, sparseMatrix *B)
 {
+ float one = 1.0;
+ int nnzC = 0;
 #if CUDART_VERSION >= 11000
  size_t bufferSize = 0;
  void *dBuffer = NULL;
- HANDLE_ERROR_CUSPARSE( cusparseScsrgeam2_bufferSizeExt( handle, n_row, n_col, &alpha,
+ HANDLE_ERROR_CUSPARSE( cusparseScsrgeam2_bufferSizeExt( handle, n_row, n_col, &one,
                         descr, nnz, csrValH, csrRowPtrH, csrColIndH,
-                        &beta,
+                        &one,
                         B->descr, B->nnz, B->csrValH, B->csrRowPtrH, B->csrColIndH,
                         C->descr, C->csrValH, C->csrRowPtrH, C->csrColIndH,
                         &bufferSize) ,
                         "Sparse matrix addition buffer sizing failed!");
  HANDLE_ERROR( cudaMalloc(&dBuffer, bufferSize) );
- HANDLE_ERROR_CUSPARSE( cusparseScsrgeam2( handle, n_row, n_col, &alpha,
+ HANDLE_ERROR_CUSPARSE( cusparseXcsrgeam2Nnz( handle, n_row, n_col,
+                        descr, nnz, csrRowPtrH, csrColIndH,
+                        B->descr, B->nnz, B->csrRowPtrH, B->csrColIndH,
+                        C->descr, C->csrRowPtrH, &nnzC, dBuffer) ,
+                        "Sparse matrix addition non-zeros count failed!");
+ HANDLE_ERROR_CUSPARSE( cusparseScsrgeam2( handle, n_row, n_col, &one,
                         descr, nnz, csrValH, csrRowPtrH, csrColIndH,
-                        &beta,
+                        &one,
                         B->descr, B->nnz, B->csrValH, B->csrRowPtrH, B->csrColIndH,
                         C->descr, C->csrValH, C->csrRowPtrH, C->csrColIndH,
                         dBuffer) ,
                         "Sparse matrix addition failed!");
  HANDLE_ERROR( cudaFree(dBuffer) );
 #else
- HANDLE_ERROR_CUSPARSE( cusparseScsrgeam( handle, n_row, n_col, &alpha,
+ HANDLE_ERROR_CUSPARSE( cusparseXcsrgeamNnz( handle, n_row, n_col,
+                        descr, nnz, csrRowPtrH, csrColIndH,
+                        B->descr, B->nnz, B->csrRowPtrH, B->csrColIndH,
+                        C->descr, C->csrRowPtrH, &nnzC) ,
+                        "Sparse matrix addition non-zeros count failed!");
+ HANDLE_ERROR_CUSPARSE( cusparseScsrgeam( handle, n_row, n_col, &one,
                         descr, nnz, csrValH, csrRowPtrH, csrColIndH,
-                        &beta,
+                        &one,
                         B->descr, B->nnz, B->csrValH, B->csrRowPtrH, B->csrColIndH,
                         C->descr, C->csrValH, C->csrRowPtrH, C->csrColIndH) ,
                         "Sparse matrix addition failed!");
 #endif
+ C->nnz = nnzC;
 }
 @
 \end{itemize}

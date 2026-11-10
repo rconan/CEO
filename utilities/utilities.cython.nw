@@ -238,27 +238,22 @@ cdef class MaskAbstract:
         self.f = cuFloatArray(shape=(self.n,1))
         self.f._c_gpu.dev_data = self._c_mask.f
 
-    def alter(self, cuFloatArray filter):
-	"""
+    def alter(self, filter):
+        """
         Modifies the mask pattern
 
         Parameters
         ----------
-        filter : cuFloatArray
-            The filter to apply to the mask    
+        filter : cuFloatArray or MaskAbstract
+            The filter to apply to the mask
         """
-        self._c_mask.alter(filter._c_gpu.dev_data)
-
-    def alter(self, MaskAbstract M):
-	"""
-        Modifies the mask pattern
-
-        Parameters
-        ----------
-        M : MaskAbstract
-            The filter to apply to the mask    
-        """
-        self._c_mask.alter(M._c_mask.f)
+        if isinstance(filter, MaskAbstract):
+            self._c_mask.alter((<MaskAbstract>filter)._c_mask.f)
+        elif isinstance(filter, cuFloatArray):
+            self._c_mask.alter((<cuFloatArray>filter)._c_gpu.dev_data)
+        else:
+            raise TypeError("Mask.alter expects a cuFloatArray or a MaskAbstract, got %s"
+                            % type(filter).__name__)
 
     property nnz:
         def __get__(self):
@@ -985,20 +980,21 @@ cpdef polyWinds(cuDoubleArray Px, cuDoubleArray Py, cuDoubleArray Vx, cuDoubleAr
 \label{sec:sparse-matrix-1}
 
 \index{utilities!python!SparseMatrix}
-<<utilities.pxd (opt-out)>>=
+<<utilities.pxd>>=
 ## sparsematrix structure
     cdef cppclass sparseMatrix:
         int nnz, n_row, n_col
         int *csrColIndH
         int *csrRowPtrH
         float *csrValH
+        void setup(int, int, int)
         void gradient(int , int, float ) 
         void interpolation(int, int, mask *,float i0, float)
         void MVM(float *, float *)
         void add(sparseMatrix *C, sparseMatrix *A)
         void cleanup()
 @
-<<class definitions (opt-out)>>= 
+<<class definitions>>= 
 cdef class SparseMatrix:
     cdef:
         sparseMatrix *_c_sparseMatrix
@@ -1013,19 +1009,23 @@ cdef class SparseGradient(SparseMatrix):
 #cdef class SparseInterpolation(SparseMatrix):
 #    pass
 @
-<<utilities.pyx (opt-out)>>=
+<<utilities.pyx>>=
 ## SparseMatrix
 cdef class SparseMatrix:
 
     def __cinit__(self, *args, **kwargs):
-        print('SparseMatrix.cinit', args, kwargs)
         self._c_sparseMatrix = new sparseMatrix();
 
     def __init__(self, int nnz, int n_row, int n_col, *args, **kwargs):
-        print('SparseMatrix.init', nnz, n_row, n_col, args, kwargs)
+        if self._c_sparseMatrix.csrValH == NULL:
+            self._c_sparseMatrix.setup(n_row, n_col, nnz)
         self.nnz          = nnz
         self.n_row        = n_row
         self.n_col        = n_col
+        self._wrap()
+
+    def _wrap(self):
+        self.nnz        = self._c_sparseMatrix.nnz
         self.csrValH    = cuFloatArray(shape=(self.nnz,1))
         self.csrValH._c_gpu.dev_data \
                         = self._c_sparseMatrix.csrValH
@@ -1055,6 +1055,7 @@ cdef class SparseMatrix:
             B = <SparseMatrix>_B_
             C = SparseMatrix(A.nnz+B.nnz, A.n_row, A.n_col)
             A._c_sparseMatrix.add(C._c_sparseMatrix,B._c_sparseMatrix)
+            C._wrap()
             return C
         else:
             return NotImplemented
@@ -1072,7 +1073,7 @@ cdef class SparseMatrix:
 
 \index{utilities!python!SparseGradient}
 
-<<utilities.pyx (opt-out)>>=
+<<utilities.pyx>>=
 ## SparseGradient
 cdef class SparseGradient(SparseMatrix):
 
