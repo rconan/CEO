@@ -21,6 +21,11 @@ cdef extern from "atmosphere.h":
 		   float, int, float, float)
         void setup(float , float, int, float *, float *, float *, float *,
 		   float, int, float, float, char *, int);
+        void setup(float , float, int, float *, float *, float *, float *, int)
+        void setup(float , float, int, float *, float *, float *, float *,
+		   float, int, float, float, int)
+        void setup(float , float, int, float *, float *, float *, float *,
+		   float, int, float, float, char *, int, int)
         void gmt_setup(float , float)
         void gmt_setup(float , float,
 		       float, int, float, float, char *, int)
@@ -192,6 +197,8 @@ cdef class Atmosphere(AtmosphereAbstract):
        The name of the file to save the phase screens of the layers to, default: None.
     N_DURATION : int, optional
        The number of phase screens of time length duration, default: 1.
+    SEED : int, optional
+       The seed of the random generator, default: None (uses the library default seed).
 
     Examples
     --------
@@ -250,7 +257,7 @@ cdef class Atmosphere(AtmosphereAbstract):
                  wind_speed=0.0, wind_direction=0.0,
                  float L=0.0, int NXY_PUPIL=0, float fov=0.0,
                  float duration=1.0, str filename=None,
-                 int N_DURATION=1):
+                 int N_DURATION=1, SEED=None):
         super(Atmosphere,self).__init__(r0,L0,
                                         N_LAYER=N_LAYER,
                                         altitude=altitude,
@@ -258,28 +265,55 @@ cdef class Atmosphere(AtmosphereAbstract):
                                         wind_speed=wind_speed,
                                         wind_direction=wind_direction)
         if NXY_PUPIL==0:
-            self._c_atmosphere.setup(r0, self.L0, self.N_LAYER,
-                                     <float *>self.altitude.data,
-                                     <float *>self.xi0.data,
-                                     <float *>self.wind_speed.data,
-                                     <float *>self.wind_direction.data)
-        else:
-            if filename is not None:
+            if SEED is None:
                 self._c_atmosphere.setup(r0, self.L0, self.N_LAYER,
                                          <float *>self.altitude.data,
                                          <float *>self.xi0.data,
                                          <float *>self.wind_speed.data,
-                                         <float *>self.wind_direction.data,
-                                         L, NXY_PUPIL, fov,
-                                         duration, filename.encode(),
-                                         N_DURATION)
+                                         <float *>self.wind_direction.data)
             else:
                 self._c_atmosphere.setup(r0, self.L0, self.N_LAYER,
                                          <float *>self.altitude.data,
                                          <float *>self.xi0.data,
                                          <float *>self.wind_speed.data,
                                          <float *>self.wind_direction.data,
-                                         L, NXY_PUPIL, fov,duration)
+                                         <int>SEED)
+        else:
+            if filename is not None:
+                if SEED is None:
+                    self._c_atmosphere.setup(r0, self.L0, self.N_LAYER,
+                                             <float *>self.altitude.data,
+                                             <float *>self.xi0.data,
+                                             <float *>self.wind_speed.data,
+                                             <float *>self.wind_direction.data,
+                                             L, NXY_PUPIL, fov,
+                                             duration, filename.encode(),
+                                             N_DURATION)
+                else:
+                    self._c_atmosphere.setup(r0, self.L0, self.N_LAYER,
+                                             <float *>self.altitude.data,
+                                             <float *>self.xi0.data,
+                                             <float *>self.wind_speed.data,
+                                             <float *>self.wind_direction.data,
+                                             L, NXY_PUPIL, fov,
+                                             duration, filename.encode(),
+                                             N_DURATION, <int>SEED)
+            else:
+                if SEED is None:
+                    self._c_atmosphere.setup(r0, self.L0, self.N_LAYER,
+                                             <float *>self.altitude.data,
+                                             <float *>self.xi0.data,
+                                             <float *>self.wind_speed.data,
+                                             <float *>self.wind_direction.data,
+                                             L, NXY_PUPIL, fov,duration)
+                else:
+                    self._c_atmosphere.setup(r0, self.L0, self.N_LAYER,
+                                             <float *>self.altitude.data,
+                                             <float *>self.xi0.data,
+                                             <float *>self.wind_speed.data,
+                                             <float *>self.wind_direction.data,
+                                             L, NXY_PUPIL, fov,duration,
+                                             <int>SEED)
             self.init()
 
     cdef init(self):
