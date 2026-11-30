@@ -84,6 +84,26 @@ struct atmosphere {
 	     float duration,
 	     const char *fullpath_to_phasescreens,
 	     int _N_DURATION);
+  void setup(float r0_, float L0, int N_LAYER,
+	     float *altitude, float *xi0,
+	     float *wind_speed, float *wind_direction,
+	     int _RAND_SEED_);
+  void setup(float r0_, float L0, int N_LAYER,
+	     float *altitude, float *xi0,
+	     float *wind_speed, float *wind_direction,
+	     float _L_, int _NXY_PUPIL_,
+	     float field_size,
+	     float duration,
+	     int _RAND_SEED_);
+  void setup(float r0_, float L0, int _NLAYER,
+	     float *altitude, float *xi0,
+	     float *wind_speed, float *wind_direction,
+	     float _L_, int _NXY_PUPIL_,
+	     float field_size,
+	     float duration,
+	     const char *fullpath_to_phasescreens,
+	     int _N_DURATION,
+	     int _RAND_SEED_);
   void gmt_setup();
   void gmt_setup(float r0_, float L0);
   void gmt_setup(float r0_, float L0,
@@ -215,6 +235,9 @@ struct atmosphere {
 <<atmosphere setup>>
 <<atmosphere setup (ray tracing)>>
 <<atmosphere setup (ray tracing, precomputed phase screens)>>
+<<atmosphere setup (rand seed)>>
+<<atmosphere setup (ray tracing, rand seed)>>
+<<atmosphere setup (ray tracing, precomputed phase screens, rand seed)>>
 <<atmosphere setup (GMT)>>
 <<atmosphere setup (GMT prm)>>
 <<atmosphere setup (GMT prm, ray tracing)>>
@@ -561,6 +584,91 @@ if (stat(fullpath_to_phasescreens,&sb)==0) {
   save_layer_phasescreens(fullpath_to_phasescreens, N_DURATION);
 }
 @ %def save_layer_phasescreens
+The three setup routines above can also be called with the seed of the random
+generator [[_RAND_SEED_]] as the last argument:
+<<atmosphere setup (rand seed)>>=
+void atmosphere::setup(float r0_, float L0, int _NLAYER,
+		       float *altitude, float *xi0,
+		       float *wind_speed, float *wind_direction,
+		       int _RAND_SEED_) {
+  wavelength = 500e-9;
+  wavenumber = wavelength/2/PI;
+  r0 = r0_;
+  N_LAYER = _NLAYER;
+  turbulence.L0 = L0;
+  turbulence.setup(altitude, xi0,
+		   wind_speed, wind_direction, N_LAYER);
+  field_size = 0.0;
+  N_PHASE_LAYER = 0;
+  W = 0.0;
+  N_W = 0;
+  layers_OSF            = 2;
+  layers_duration       = 0.0;
+  layers_tau0           = 0.0;
+  <<allocation: turbulence profile>>
+  LOCAL_RAND_SEED = _RAND_SEED_;
+  <<allocation: variates generation>>
+  phase_screen_LAYER = NULL;
+  d__phase_screen_LAYER = NULL;
+}
+@
+<<atmosphere setup (ray tracing, rand seed)>>=
+void atmosphere::setup(float r0_, float L0, int _NLAYER,
+		       float *altitude, float *xi0,
+		       float *wind_speed, float *wind_direction,
+                       float _W_, int _N_W_,
+		       float _field_size_,
+		       float duration,
+		       int _RAND_SEED_) {
+  wavelength = 500e-9;
+  wavenumber = wavelength/2/PI;
+  r0 = r0_;
+  N_LAYER = _NLAYER;
+  turbulence.L0 = L0;
+  turbulence.setup(altitude, xi0,
+		   wind_speed, wind_direction, N_LAYER);
+  field_size = _field_size_;
+  W = _W_;
+  N_W = _N_W_;
+  layers_OSF            = 2;
+  layers_duration       = duration;
+  layers_tau0           = 0.0;
+  <<allocation: turbulence profile>>
+  LOCAL_RAND_SEED = _RAND_SEED_;
+  <<allocation: variates generation>>
+  HANDLE_ERROR( cudaMalloc( (void**)&d__phase_screen_LAYER, N_PHASE_LAYER*sizeof(float) ) );
+  <<layer to device (ray tracing)>>
+}
+@
+<<atmosphere setup (ray tracing, precomputed phase screens, rand seed)>>=
+void atmosphere::setup(float r0_, float L0, int _NLAYER,
+		       float *altitude, float *xi0,
+		       float *wind_speed, float *wind_direction,
+                       float _W_, int _N_W_,
+		       float _field_size_,
+		       float duration,
+		       const char *fullpath_to_phasescreens,
+		       int _N_DURATION,
+		       int _RAND_SEED_) {
+  wavelength = 500e-9;
+  wavenumber = wavelength/2/PI;
+  r0 = r0_;
+  N_LAYER = _NLAYER;
+  turbulence.L0 = L0;
+  turbulence.setup(altitude, xi0,
+		   wind_speed, wind_direction, N_LAYER);
+  field_size = _field_size_;
+  W = _W_;
+  N_W = _N_W_;
+  layers_OSF            = 2;
+  layers_duration       = duration;
+  layers_tau0           = 0.0;
+  <<allocation: turbulence profile>>
+  LOCAL_RAND_SEED = _RAND_SEED_;
+  <<allocation: variates generation>>
+  <<save or load phase screens>>
+}
+@
 For the GMT simulations, the GMT standard atmosphere model is called with:
 \index{atmosphere!atmosphere!gmt\_setup}
 <<atmosphere setup (GMT)>>=
